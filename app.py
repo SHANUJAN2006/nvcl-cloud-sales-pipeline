@@ -1,10 +1,9 @@
 import streamlit as st
 import pandas as pd
 import glob
-import re
 
 st.set_page_config(
-    page_title="Vavuniya Daily & Monthly Sales Analytics",
+    page_title="Vavuniya Monthly & Annual Sales Analytics",
     page_icon="📊",
     layout="wide"
 )
@@ -17,7 +16,7 @@ with st.sidebar:
     if "page" not in st.session_state:
         st.session_state.page = "Sales Report"
         
-    if st.button("📊 Sales Report (12-Month Analysis)", use_container_width=True, type="primary" if st.session_state.page == "Sales Report" else "secondary"):
+    if st.button("📊 Sales Report (Monthly & Annual)", use_container_width=True, type="primary" if st.session_state.page == "Sales Report" else "secondary"):
         st.session_state.page = "Sales Report"
         st.rerun()
         
@@ -26,7 +25,7 @@ with st.sidebar:
         st.rerun()
 
     st.markdown("---")
-    st.info("Reads the **'Stock'** sheet directly: extracts Order Point, Current Stock (Row 3), and sums all daily minus (`-`) sales by date.")
+    st.info("Click any month button at the top to view individual monthly sales, and scroll down to see the full annual list.")
     st.markdown("👨‍💻 **Developer:** SHANUJAN")
 
 excel_files = sorted(glob.glob("*.xls*"))
@@ -34,17 +33,16 @@ excel_files = sorted(glob.glob("*.xls*"))
 @st.cache_data
 def parse_stock_sheet(file_path):
     engine = "xlrd" if file_path.endswith(".xls") else "openpyxl"
-    # Read the exact 'Stock' sheet without skipping rows
     df_raw = pd.read_excel(file_path, sheet_name="Stock", header=None, engine=engine)
     
-    # Extract Row 2 (Order Point status), Row 3 (Current Stock), Rows 4-6 (Item Name & Size)
-    order_status_row = df_raw.iloc[1]  # Row 2 in Excel
-    current_stock_row = df_raw.iloc[2] # Row 3 in Excel
-    name_r4 = df_raw.iloc[3].fillna("").astype(str) # Row 4
-    name_r5 = df_raw.iloc[4].fillna("").astype(str) # Row 5
-    name_r6 = df_raw.iloc[5].fillna("").astype(str) # Row 6
+    order_status_row = df_raw.iloc  # Row 2: Order Point / OK
+    current_stock_row = df_raw.iloc # Row 3: Current Stock
     
-    # Daily transaction rows start from index 6 (Row 7 onwards)
+    # Forward-fill merged headers in Row 4 & 5
+    name_r4 = df_raw.iloc.ffill().fillna("").astype(str)
+    name_r5 = df_raw.iloc.fillna("").astype(str)
+    name_r6 = df_raw.iloc.fillna("").astype(str)
+    
     daily_df = df_raw.iloc[6:].copy()
     daily_df.rename(columns={0: "Date"}, inplace=True)
     daily_df["Date"] = pd.to_datetime(daily_df["Date"], errors="coerce")
@@ -52,11 +50,16 @@ def parse_stock_sheet(file_path):
     
     items_summary = []
     
-    # Loop through each item column starting from Column B (index 1)
-    for col_idx in range(1, df_raw.shape[1]):
-        # Combine Row 4, 5, 6 to form full clean item name
-        parts = [name_r4.iloc[col_idx].strip(), name_r5.iloc[col_idx].strip(), name_r6.iloc[col_idx].strip()]
-        item_name = " ".join([p for p in parts if p and p.lower() != "nan"])
+    for col_idx in range(1, df_raw.shape):
+        p4 = name_r4.iloc[col_idx].strip()
+        p5 = name_r5.iloc[col_idx].strip()
+        p6 = name_r6.iloc[col_idx].strip()
+        
+        parts = []
+        for p in [p4, p5, p6]:
+            if p and p.lower() != "nan" and p not in parts:
+                parts.append(p)
+        item_name = " - ".join(parts)
         
         if not item_name:
             continue
@@ -68,14 +71,8 @@ def parse_stock_sheet(file_path):
         curr_stock = pd.to_numeric(current_stock_row.iloc[col_idx], errors="coerce")
         curr_stock = 0 if pd.isna(curr_stock) else curr_stock
         
-        # Get daily values for this item
         col_vals = pd.to_numeric(daily_df[col_idx], errors="coerce").fillna(0)
         
-        # Sum all negative values (sales/deductions) as positive sold quantity
-        sold_series = col_vals[col_vals < 0].abs()
-        total_sold = sold_series.sum()
-        
-        # Group sales by Year and Month
         temp_df = pd.DataFrame({
             "Year": daily_df["Date"].dt.year,
             "Month": daily_df["Date"].dt.month,
@@ -104,11 +101,10 @@ else:
         full_df = parse_stock_sheet(latest_file)
         
         # ==========================================
-        # PAGE 1: SALES REPORT (12-MONTH ANALYSIS)
+        # PAGE 1: SALES REPORT (MONTHLY + FULL YEAR)
         # ==========================================
         if st.session_state.page == "Sales Report":
-            st.title("📊 Annual & 12-Month Sales Analysis Report")
-            st.markdown(f"Analyzing daily minus (`-`) sales entries from **`{latest_file}`** (`Stock` Sheet).")
+            st.title("📊 Monthly & Annual Sales Analysis")
 
             available_years = sorted(full_df["Year"].unique(), reverse=True)
             selected_year = st.selectbox("📅 Select Year (வருடத்தைத் தேர்ந்தெடுக்கவும்):", available_years)
@@ -121,49 +117,74 @@ else:
                 (9, "September"), (10, "October"), (11, "November"), (12, "December")
             ]
 
-            # Check which months have recorded sales
             active_months = year_df[year_df["Sold Qty"] > 0]["Month"].unique().tolist()
 
-            st.markdown(f"### 🗓️ {selected_year} - 12 Months Sales Activity Overview")
+            # Initialize default selected month (latest active month or November)
+            if "selected_month" not in st.session_state:
+                st.session_state.selected_month = active_months[-1] if active_months else 11
+
+            # ------------------------------------------
+            # SECTION 1: INDIVIDUAL MONTH VIEW (BUTTONS)
+            # ------------------------------------------
+            st.subheader(f"1️⃣ Select a Month to View Individual Sales ({selected_year})")
+            
             row1 = st.columns(6)
             row2 = st.columns(6)
             
             for idx, (m_num, m_name) in enumerate(months_list):
                 col = row1[idx] if idx < 6 else row2[idx - 6]
-                if m_num in active_months:
-                    col.success(f"**{m_name}**\n\n🟢 Sales Recorded")
-                else:
-                    col.info(f"**{m_name}**\n\n⚪ No Sales")
+                has_data = m_num in active_months
+                badge = "🟢" if has_data else "⚪"
+                is_selected = (st.session_state.selected_month == m_num)
+                
+                if col.button(
+                    f"{badge} {m_name}", 
+                    key=f"btn_m_{m_num}", 
+                    use_container_width=True,
+                    type="primary" if is_selected else "secondary"
+                ):
+                    st.session_state.selected_month = m_num
+                    st.rerun()
+
+            sel_m_num = st.session_state.selected_month
+            sel_m_name = [name for num, name in months_list if num == sel_m_num]
+            
+            st.markdown(f"#### 📌 {sel_m_name} {selected_year} - Individual Month Sales List")
+            month_df = year_df[year_df["Month"] == sel_m_num][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
+            month_ranked = month_df.sort_values(by="Sold Qty", ascending=False).reset_index(drop=True)
+            month_ranked.index += 1
+
+            month_top = month_ranked[month_ranked["Sold Qty"] > 0]
+            if not month_top.empty:
+                st.bar_chart(month_top.head(10).set_index("Item Name")["Sold Qty"])
+                st.dataframe(month_ranked, use_container_width=True, height=350)
+            else:
+                st.info(f"No sales data recorded yet for **{sel_m_name} {selected_year}**.")
 
             st.markdown("---")
-            
-            # Filter option: Full Year or Specific Month
-            month_options = ["All 12 Months (Full Year)"] + [m_name for _, m_name in months_list]
-            selected_month_filter = st.selectbox("Filter Analysis by Month:", month_options)
-            
-            if selected_month_filter == "All 12 Months (Full Year)":
-                filtered_sales = year_df.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
-            else:
-                m_idx = [m_num for m_num, m_name in months_list if m_name == selected_month_filter]
-                filtered_sales = year_df[year_df["Month"] == m_idx][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
 
-            # Sort by highest Sold Qty (எது கூடுதலாகப் போகிறது)
-            ranked_df = filtered_sales.sort_values(by="Sold Qty", ascending=False).reset_index(drop=True)
-            ranked_df.index += 1
+            # ------------------------------------------
+            # SECTION 2: FULL YEAR SUMMARY LIST BELOW
+            # ------------------------------------------
+            st.subheader(f"2️⃣ {selected_year} Full Year Total Sales List (முழு வருடப் பட்டியல்)")
+            
+            annual_df = year_df.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
+            annual_ranked = annual_df.sort_values(by="Sold Qty", ascending=False).reset_index(drop=True)
+            annual_ranked.index += 1
 
-            st.subheader(f"🔥 Fast-Moving Products Ranking ({selected_month_filter} - {selected_year})")
+            c1, c2, c3 = st.columns(3)
+            c1.metric(f"Total Units Sold ({selected_year})", f"{int(annual_ranked['Sold Qty'].sum()):,}")
+            top_item_name = annual_ranked.iloc["Item Name"] if not annual_ranked.empty else "-"
+            c2.metric("No.1 Fast-Moving Item", top_item_name[:28])
+            c3.metric("Active Months Recorded", f"{len(active_months)} / 12 Months")
+
+            st.dataframe(annual_ranked, use_container_width=True, height=450)
             
-            top_sold = ranked_df[ranked_df["Sold Qty"] > 0]
-            if not top_sold.empty:
-                st.bar_chart(top_sold.head(10).set_index("Item Name")["Sold Qty"])
-            
-            st.dataframe(ranked_df, use_container_width=True, height=500)
-            
-            csv = ranked_df.to_csv(index=True).encode('utf-8')
+            csv = annual_ranked.to_csv(index=True).encode('utf-8')
             st.download_button(
-                label="📥 Download Sales Report (CSV)",
+                label=f"📥 Download {selected_year} Full Annual Report (CSV)",
                 data=csv,
-                file_name=f"Sales_Report_{selected_year}_{selected_month_filter}.csv",
+                file_name=f"Vavuniya_Full_Year_Sales_{selected_year}.csv",
                 mime="text/csv"
             )
 
@@ -173,16 +194,21 @@ else:
         elif st.session_state.page == "Stock Search":
             st.title("🔍 Live Stock & Order Point Status")
             
-            # Get unique latest status per item
             stock_summary = full_df.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
             stock_summary.rename(columns={"Sold Qty": "Total Deducted (-)"}, inplace=True)
             
+            status_filter = st.radio("Filter by Order Status:", ["All Items", "⚠️ Order Point Only", "✅ OK Only"], horizontal=True)
+            if status_filter == "⚠️ Order Point Only":
+                stock_summary = stock_summary[stock_summary["Order Status"].str.contains("Order", case=False, na=False)]
+            elif status_filter == "✅ OK Only":
+                stock_summary = stock_summary[stock_summary["Order Status"].str.contains("OK", case=False, na=False)]
+                
             search = st.text_input("🔍 Search Item Name (e.g., Barbed Wire, GI Wire, Stapples):", "")
             if search:
                 stock_summary = stock_summary[stock_summary["Item Name"].str.contains(search, case=False, na=False)]
                 
             c1, c2, c3 = st.columns(3)
-            c1.metric("Total Items in 'Stock' Sheet", len(stock_summary))
+            c1.metric("Total Items Shown", len(stock_summary))
             c2.metric("Items at 'Order Point'", len(stock_summary[stock_summary["Order Status"].str.contains("Order", case=False, na=False)]))
             c3.metric("Items 'OK'", len(stock_summary[stock_summary["Order Status"].str.contains("OK", case=False, na=False)]))
             
