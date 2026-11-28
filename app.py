@@ -124,3 +124,82 @@ else:
     q = st.text_input(f"🔍 Search {active_sheet}:", "")
     show_df = data[data.apply(lambda r: r.str.contains(q, case=False).any(), axis=1)] if q else data
     st.dataframe(show_df, use_container_width=True, height=550)
+# ============================================================
+# ADDED BELOW: MULTI-SHEET CLICKABLE BUTTONS & ANALYSIS
+# ============================================================
+st.markdown("---")
+st.header("📑 Multi-Sheet Excel Explorer & Sales Analyzer")
+
+if excel_files:
+    all_sheets = pd.ExcelFile(latest_file, engine="xlrd" if latest_file.endswith(".xls") else "openpyxl").sheet_names
+    
+    if "active_tab_sheet" not in st.session_state:
+        st.session_state.active_tab_sheet = "Colo Roofing" if "Colo Roofing" in all_sheets else all_sheets[0]
+
+    # Clickable buttons for every sheet in Excel
+    s_cols = st.columns(len(all_sheets))
+    for i, s_name in enumerate(all_sheets):
+        is_sel = (st.session_state.active_tab_sheet == s_name)
+        if s_cols[i].button(f"📄 {s_name}", key=f"extra_sheet_{i}", use_container_width=True, type="primary" if is_sel else "secondary"):
+            st.session_state.active_tab_sheet = s_name
+            st.rerun()
+
+    chosen_sheet = st.session_state.active_tab_sheet
+    st.subheader(f"📊 Selected Sheet Analysis: {chosen_sheet}")
+
+    try:
+        raw_s = pd.read_excel(latest_file, sheet_name=chosen_sheet, header=None, engine="xlrd" if latest_file.endswith(".xls") else "openpyxl")
+        
+        # Check if daily date columns exist (like Colo Roofing, Cladding, Net, GI Wire)
+        dates_check = pd.to_datetime(raw_s.iloc[6:25, 0], errors="coerce")
+        if dates_check.notna().sum() >= 3:
+            st_row = raw_s.iloc[1]
+            stk_row = raw_s.iloc[2]
+            r4 = raw_s.iloc[3].ffill().fillna("").astype(str)
+            r5 = raw_s.iloc[4].ffill().fillna("").astype(str)
+            r6 = raw_s.iloc[5].fillna("").astype(str)
+            
+            d_part = raw_s.iloc[6:].copy()
+            d_part.rename(columns={0: "Date"}, inplace=True)
+            d_part["Date"] = pd.to_datetime(d_part["Date"], errors="coerce")
+            d_part = d_part.dropna(subset=["Date"])
+            
+            sheet_items = []
+            for c_i in range(1, raw_s.shape[1]):
+                parts = []
+                for p in [r4.iloc[c_i].strip(), r5.iloc[c_i].strip(), r6.iloc[c_i].strip()]:
+                    if p and p.lower() != "nan" and p not in parts:
+                        parts.append(p)
+                i_name = " - ".join(parts)
+                if not i_name:
+                    continue
+                
+                o_stat = str(st_row.iloc[c_i]).strip()
+                o_stat = "-" if o_stat.lower() == "nan" else o_stat
+                c_stk = pd.to_numeric(stk_row.iloc[c_i], errors="coerce")
+                c_stk = 0 if pd.isna(c_stk) else c_stk
+                
+                vals = pd.to_numeric(d_part[c_i], errors="coerce").fillna(0)
+                sold_total = vals[vals < 0].abs().sum()
+                
+                sheet_items.append({
+                    "Item Name": i_name,
+                    "Order Status": o_stat,
+                    "Current Stock": c_stk,
+                    "Total Sold (-)": sold_total
+                })
+                
+            res_df = pd.DataFrame(sheet_items).sort_values(by="Total Sold (-)", ascending=False).reset_index(drop=True)
+            res_df.index += 1
+            
+            top_items = res_df[res_df["Total Sold (-)"] > 0]
+            if not top_items.empty:
+                st.bar_chart(top_items.head(10).set_index("Item Name")["Total Sold (-)"])
+            st.dataframe(res_df, use_container_width=True, height=450)
+        else:
+            # Show clean table for non-daily sheets (NORMAL ITEMS, ORDER ITEMS, etc.)
+            clean_tbl = raw_s.dropna(axis=1, how="all").dropna(how="all").astype(str)
+            st.dataframe(clean_tbl, use_container_width=True, height=450)
+            
+    except Exception as err:
+        st.error(f"Could not analyze {chosen_sheet}: {err}")
