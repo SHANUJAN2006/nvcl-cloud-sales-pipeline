@@ -178,14 +178,14 @@ else:
             c1.metric("Total Items Shown", len(stock_summary))
             c2.metric("Items at 'Order Point'", len(stock_summary[stock_summary["Order Status"].str.contains("Order", case=False, na=False)]))
             c3.metric("Items 'OK'", len(stock_summary[stock_summary["Order Status"].str.contains("OK", case=False, na=False)]))
-            # ==============================================================================
-# PASTE THIS AT THE VERY BOTTOM OF YOUR EXISTING app.py (100% FIXED)
+           # ==============================================================================
+# PASTE THIS AT THE VERY BOTTOM OF YOUR EXISTING app.py (NO BRACKET ISSUES)
 # ==============================================================================
 st.markdown("---")
 st.header("📑 Other Sheets Analysis (Colo Roofing, Cladding, STOCK ITEM, etc.)")
 
 if excel_files:
-    _file = excel_files[-1]
+    _file = excel_files.pop() if False else excel_files[-1]
     _eng = "xlrd" if _file.endswith(".xls") else "openpyxl"
     _all_sheets = pd.ExcelFile(_file, engine=_eng).sheet_names
     
@@ -194,7 +194,7 @@ if excel_files:
         _other_sheets = _all_sheets
 
     if "extra_sheet_choice" not in st.session_state:
-        st.session_state.extra_sheet_choice = "Colo Roofing" if "Colo Roofing" in _other_sheets else _other_sheets[0]
+        st.session_state.extra_sheet_choice = "Colo Roofing" if "Colo Roofing" in _other_sheets else next(iter(_other_sheets))
 
     st.markdown("#### 👇 கீழே உள்ள தாள்களை (Sheets) கிளிக் செய்து தனித்தனியாகப் பார்க்கவும்:")
     _btn_cols = st.columns(len(_other_sheets))
@@ -214,55 +214,55 @@ if excel_files:
 
     try:
         _raw = pd.read_excel(_file, sheet_name=_chosen_s, header=None, engine=_eng)
-        _date_check = pd.to_datetime(_raw.iloc[6:25, 0], errors="coerce")
+        _date_col = _raw.get(0)
+        _date_check = pd.to_datetime(_date_col.iloc[6:25], errors="coerce") if _date_col is not None else pd.Series(dtype="datetime64[ns]")
 
         if _date_check.notna().sum() >= 3:
-            _r_status = _raw.iloc[1]
-            _r_stock = _raw.iloc[2]
-            _r4 = _raw.iloc[3].ffill().fillna("").astype(str)
-            _r5 = _raw.iloc[4].ffill().fillna("").astype(str)
-            _r6 = _raw.iloc[5].fillna("").astype(str)
+            _r_status = _raw.loc[1]
+            _r_stock = _raw.loc[2]
+            _r4 = _raw.loc[3].ffill().fillna("").astype(str)
+            _r5 = _raw.loc[4].ffill().fillna("").astype(str)
+            _r6 = _raw.loc[5].fillna("").astype(str)
 
             _daily = _raw.iloc[6:].copy()
-            _daily.rename(columns={0: "Date"}, inplace=True)
-            _daily["Date"] = pd.to_datetime(_daily["Date"], errors="coerce")
-            _daily = _daily.dropna(subset=["Date"])
+            _daily["Parsed_Date"] = pd.to_datetime(_daily.get(0), errors="coerce")
+            _daily = _daily.dropna(subset=["Parsed_Date"])
 
             _rows_list = []
-            for _c in range(1, _raw.shape[1]):
+            for _c in range(1, len(_raw.columns)):
                 _parts = []
-                for _p in [_r4.iloc[_c].strip(), _r5.iloc[_c].strip(), _r6.iloc[_c].strip()]:
+                for _p in [_r4.get(_c, "").strip(), _r5.get(_c, "").strip(), _r6.get(_c, "").strip()]:
                     if _p and _p.lower() != "nan" and _p not in _parts:
                         _parts.append(_p)
                 _item_title = " - ".join(_parts)
                 if not _item_title:
                     continue
 
-                _st_val = str(_r_status.iloc[_c]).strip()
+                _st_val = str(_r_status.get(_c, "-")).strip()
                 _st_val = "-" if _st_val.lower() == "nan" else _st_val
-                _stk_val = pd.to_numeric(_r_stock.iloc[_c], errors="coerce")
+                _stk_val = pd.to_numeric(_r_stock.get(_c, 0), errors="coerce")
                 _stk_val = 0 if pd.isna(_stk_val) else _stk_val
 
-                _col_nums = pd.to_numeric(_daily[_c], errors="coerce").fillna(0)
+                _col_nums = pd.to_numeric(_daily.get(_c), errors="coerce").fillna(0)
                 _tmp_df = pd.DataFrame({
-                    "Year": _daily["Date"].dt.year,
-                    "Month": _daily["Date"].dt.month,
+                    "Year": _daily["Parsed_Date"].dt.year,
+                    "Month": _daily["Parsed_Date"].dt.month,
                     "Sold": _col_nums.apply(lambda x: abs(x) if x < 0 else 0)
                 })
                 for _, _grp in _tmp_df.groupby(["Year", "Month"])["Sold"].sum().reset_index().iterrows():
                     _rows_list.append({
-                        "Year": int(_grp["Year"]),
-                        "Month": int(_grp["Month"]),
+                        "Year": int(_grp.get("Year")),
+                        "Month": int(_grp.get("Month")),
                         "Item Name": _item_title,
                         "Order Status": _st_val,
                         "Current Stock": _stk_val,
-                        "Sold Qty": _grp["Sold"]
+                        "Sold Qty": _grp.get("Sold")
                     })
 
             _sheet_df = pd.DataFrame(_rows_list)
-            _yrs = sorted(_sheet_df["Year"].unique(), reverse=True)
+            _yrs = sorted(_sheet_df.get("Year").unique(), reverse=True)
             _sel_y = st.selectbox(f"📅 Select Year ({_chosen_s}):", _yrs, key=f"sel_y_{_chosen_s}")
-            _y_df = _sheet_df[_sheet_df["Year"] == _sel_y]
+            _y_df = _sheet_df[_sheet_df.get("Year") == _sel_y]
 
             _m_names = [
                 "All 12 Months (Full Year)", "January", "February", "March", "April",
@@ -274,12 +274,12 @@ if excel_files:
                 _res_df = _y_df.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
             else:
                 _m_num = _m_names.index(_sel_m)
-                _res_df = _y_df[_y_df["Month"] == _m_num][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
+                _res_df = _y_df[_y_df.get("Month") == _m_num][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
 
             _res_df = _res_df.sort_values(by="Sold Qty", ascending=False).reset_index(drop=True)
             _res_df.index += 1
 
-            _top_items = _res_df[_res_df["Sold Qty"] > 0]
+            _top_items = _res_df[_res_df.get("Sold Qty") > 0]
             if not _top_items.empty:
                 st.bar_chart(_top_items.head(10).set_index("Item Name")["Sold Qty"])
             else:
@@ -301,6 +301,9 @@ if excel_files:
                 _clean_tbl = _clean_tbl[_mask]
             st.metric(f"Total Rows in {_chosen_s}", len(_clean_tbl))
             st.dataframe(_clean_tbl, use_container_width=True, height=450)
+
+    except Exception as _ex:
+        st.error(f"Error analyzing {_chosen_s}: {_ex}")
 
     except Exception as _ex:
         st.error(f"Error analyzing {_chosen_s}: {_ex}")
