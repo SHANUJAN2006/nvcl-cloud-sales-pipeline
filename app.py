@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import glob
@@ -101,7 +100,6 @@ def parse_any_sheet(file_path, sheet_name):
                 })
         return "daily", pd.DataFrame(items_summary)
     else:
-        # Standard table sheet (e.g., NORMAL ITEMS, STOCK ITEM, ORDER ITEMS)
         df_clean = df_raw.dropna(axis=1, how="all").dropna(how="all")
         df_clean.columns = [f"Column_{i+1}" for i in range(len(df_clean.columns))]
         return "table", df_clean.astype(str)
@@ -112,13 +110,10 @@ else:
     latest_file = excel_files[-1]
     sheet_names = get_all_sheet_names(latest_file)
     
-    # Initialize default selected sheet
     if "selected_sheet" not in st.session_state:
         st.session_state.selected_sheet = "Stock" if "Stock" in sheet_names else sheet_names[0]
 
-    # ==========================================
     # TOP BAR: CLICKABLE EXCEL SHEET TABS
-    # ==========================================
     st.markdown("### 📑 Select Excel Sheet (தாளைத் தேர்ந்தெடுக்கவும்):")
     sheet_cols = st.columns(len(sheet_names))
     for idx, s_name in enumerate(sheet_names):
@@ -139,9 +134,6 @@ else:
         sheet_type, parsed_data = parse_any_sheet(latest_file, active_sheet)
 
         if sheet_type == "daily":
-            # ==========================================
-            # DAILY TRANSACTION SHEET ANALYSIS
-            # ==========================================
             if st.session_state.page == "Sales Report":
                 st.title(f"📊 {active_sheet} - Monthly & Annual Sales Analysis")
 
@@ -220,3 +212,10 @@ else:
 
             elif st.session_state.page == "Stock Search":
                 st.title(f"🔍 {active_sheet} - Live Stock & Order Point")
+                stock_summary = parsed_data.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
+                stock_summary.rename(columns={"Sold Qty": "Total Deducted (-)"}, inplace=True)
+                
+                status_filter = st.radio("Filter by Order Status:", ["All Items", "⚠️ Order Point Only", "✅ OK Only"], horizontal=True)
+                if status_filter == "⚠️ Order Point Only":
+
+               
