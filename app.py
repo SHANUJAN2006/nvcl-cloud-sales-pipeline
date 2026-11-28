@@ -179,7 +179,7 @@ else:
             c2.metric("Items at 'Order Point'", len(stock_summary[stock_summary["Order Status"].str.contains("Order", case=False, na=False)]))
             c3.metric("Items 'OK'", len(stock_summary[stock_summary["Order Status"].str.contains("OK", case=False, na=False)]))
             # ==============================================================================
-# PASTE THIS AT THE VERY BOTTOM OF YOUR EXISTING app.py
+# PASTE THIS AT THE VERY BOTTOM OF YOUR EXISTING app.py (100% FIXED)
 # ==============================================================================
 st.markdown("---")
 st.header("📑 Other Sheets Analysis (Colo Roofing, Cladding, STOCK ITEM, etc.)")
@@ -304,8 +304,3 @@ if excel_files:
 
     except Exception as _ex:
         st.error(f"Error analyzing {_chosen_s}: {_ex}")
-
-            st.dataframe(stock_summary, use_container_width=True, height=500)
-
-    except Exception as e:
-        st.error(f"Error reading 'Stock' sheet: {e}")
