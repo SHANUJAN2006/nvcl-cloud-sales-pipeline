@@ -124,82 +124,165 @@ else:
     q = st.text_input(f"🔍 Search {active_sheet}:", "")
     show_df = data[data.apply(lambda r: r.str.contains(q, case=False).any(), axis=1)] if q else data
     st.dataframe(show_df, use_container_width=True, height=550)
-# ============================================================
-# ADDED BELOW: MULTI-SHEET CLICKABLE BUTTONS & ANALYSIS
-# ============================================================
+# ==============================================================================
+# ADDED AT THE BOTTOM: STOCK, COLO ROOFING, CLADDING, STOCK ITEM + PIE CHART
+# ==============================================================================
+import plotly.express as px
+
 st.markdown("---")
-st.header("📑 Multi-Sheet Excel Explorer & Sales Analyzer")
+st.header("📊 Category-Wise Full Sales & Color Pie Chart Analytics")
+st.markdown("Select **Stock**, **Colo Roofing**, **Cladding**, or **STOCK ITEM** below to analyze by Year, Month, and Color Pie Chart.")
 
 if excel_files:
-    all_sheets = pd.ExcelFile(latest_file, engine="xlrd" if latest_file.endswith(".xls") else "openpyxl").sheet_names
+    target_file = excel_files[-1]
+    xl_obj = pd.ExcelFile(target_file, engine="xlrd" if target_file.endswith(".xls") else "openpyxl")
+    available_tabs = xl_obj.sheet_names
     
-    if "active_tab_sheet" not in st.session_state:
-        st.session_state.active_tab_sheet = "Colo Roofing" if "Colo Roofing" in all_sheets else all_sheets[0]
+    # Show your 4 specific requested tabs first
+    wanted_tabs = ["Stock", "Colo Roofing", "Cladding", "STOCK ITEM"]
+    display_tabs = [t for t in wanted_tabs if t in available_tabs] + [t for t in available_tabs if t not in wanted_tabs]
+    
+    if "bottom_selected_sheet" not in st.session_state:
+        st.session_state.bottom_selected_sheet = display_tabs
 
-    # Clickable buttons for every sheet in Excel
-    s_cols = st.columns(len(all_sheets))
-    for i, s_name in enumerate(all_sheets):
-        is_sel = (st.session_state.active_tab_sheet == s_name)
-        if s_cols[i].button(f"📄 {s_name}", key=f"extra_sheet_{i}", use_container_width=True, type="primary" if is_sel else "secondary"):
-            st.session_state.active_tab_sheet = s_name
+    # Clickable Sheet Buttons
+    btn_cols = st.columns(len(display_tabs))
+    for idx, tab_name in enumerate(display_tabs):
+        is_active = (st.session_state.bottom_selected_sheet == tab_name)
+        if btn_cols[idx].button(
+            f"📂 {tab_name}", 
+            key=f"bottom_tab_{idx}", 
+            use_container_width=True, 
+            type="primary" if is_active else "secondary"
+        ):
+            st.session_state.bottom_selected_sheet = tab_name
             st.rerun()
 
-    chosen_sheet = st.session_state.active_tab_sheet
-    st.subheader(f"📊 Selected Sheet Analysis: {chosen_sheet}")
+    sel_tab = st.session_state.bottom_selected_sheet
+    st.subheader(f"📌 Selected Section: {sel_tab}")
 
     try:
-        raw_s = pd.read_excel(latest_file, sheet_name=chosen_sheet, header=None, engine="xlrd" if latest_file.endswith(".xls") else "openpyxl")
+        raw_df = pd.read_excel(target_file, sheet_name=sel_tab, header=None, engine="xlrd" if target_file.endswith(".xls") else "openpyxl")
         
-        # Check if daily date columns exist (like Colo Roofing, Cladding, Net, GI Wire)
-        dates_check = pd.to_datetime(raw_s.iloc[6:25, 0], errors="coerce")
-        if dates_check.notna().sum() >= 3:
-            st_row = raw_s.iloc[1]
-            stk_row = raw_s.iloc[2]
-            r4 = raw_s.iloc[3].ffill().fillna("").astype(str)
-            r5 = raw_s.iloc[4].ffill().fillna("").astype(str)
-            r6 = raw_s.iloc[5].fillna("").astype(str)
+        # Check if daily date entries exist (Stock, Colo Roofing, Cladding)
+        date_check = pd.to_datetime(raw_df.iloc[6:25, 0], errors="coerce")
+        if date_check.notna().sum() >= 3:
+            st_row = raw_df.iloc
+            stk_row = raw_df.iloc
+            r4 = raw_df.iloc.ffill().fillna("").astype(str)
+            r5 = raw_df.iloc.ffill().fillna("").astype(str)
+            r6 = raw_df.iloc.fillna("").astype(str)
             
-            d_part = raw_s.iloc[6:].copy()
-            d_part.rename(columns={0: "Date"}, inplace=True)
-            d_part["Date"] = pd.to_datetime(d_part["Date"], errors="coerce")
-            d_part = d_part.dropna(subset=["Date"])
+            daily_rows = raw_df.iloc[6:].copy()
+            daily_rows.rename(columns={0: "Date"}, inplace=True)
+            daily_rows["Date"] = pd.to_datetime(daily_rows["Date"], errors="coerce")
+            daily_rows = daily_rows.dropna(subset=["Date"])
             
-            sheet_items = []
-            for c_i in range(1, raw_s.shape[1]):
+            records = []
+            for c_idx in range(1, raw_df.shape):
                 parts = []
-                for p in [r4.iloc[c_i].strip(), r5.iloc[c_i].strip(), r6.iloc[c_i].strip()]:
+                for p in [r4.iloc[c_idx].strip(), r5.iloc[c_idx].strip(), r6.iloc[c_idx].strip()]:
                     if p and p.lower() != "nan" and p not in parts:
                         parts.append(p)
-                i_name = " - ".join(parts)
-                if not i_name:
+                item_title = " - ".join(parts)
+                if not item_title:
                     continue
                 
-                o_stat = str(st_row.iloc[c_i]).strip()
-                o_stat = "-" if o_stat.lower() == "nan" else o_stat
-                c_stk = pd.to_numeric(stk_row.iloc[c_i], errors="coerce")
-                c_stk = 0 if pd.isna(c_stk) else c_stk
+                o_status = str(st_row.iloc[c_idx]).strip()
+                o_status = "-" if o_status.lower() == "nan" else o_status
+                c_stock = pd.to_numeric(stk_row.iloc[c_idx], errors="coerce")
+                c_stock = 0 if pd.isna(c_stock) else c_stock
                 
-                vals = pd.to_numeric(d_part[c_i], errors="coerce").fillna(0)
-                sold_total = vals[vals < 0].abs().sum()
-                
-                sheet_items.append({
-                    "Item Name": i_name,
-                    "Order Status": o_stat,
-                    "Current Stock": c_stk,
-                    "Total Sold (-)": sold_total
+                col_nums = pd.to_numeric(daily_rows[c_idx], errors="coerce").fillna(0)
+                temp_g = pd.DataFrame({
+                    "Year": daily_rows["Date"].dt.year,
+                    "Month": daily_rows["Date"].dt.month,
+                    "Sold": col_nums.apply(lambda x: abs(x) if x < 0 else 0)
                 })
+                for _, grp in temp_g.groupby(["Year", "Month"])["Sold"].sum().reset_index().iterrows():
+                    records.append({
+                        "Year": int(grp["Year"]),
+                        "Month": int(grp["Month"]),
+                        "Item Name": item_title,
+                        "Order Status": o_status,
+                        "Current Stock": c_stock,
+                        "Sold Qty": grp["Sold"]
+                    })
+                    
+            tab_df = pd.DataFrame(records)
+            
+            # Year & Month Filters
+            yrs = sorted(tab_df["Year"].unique(), reverse=True)
+            chosen_yr = st.selectbox(f"📅 Select Year for {sel_tab}:", yrs, key=f"yr_{sel_tab}")
+            yr_filtered = tab_df[tab_df["Year"] == chosen_yr]
+            
+            m_list = [
+                (1,"January"), (2,"February"), (3,"March"), (4,"April"),
+                (5,"May"), (6,"June"), (7,"July"), (8,"August"),
+                (9,"September"), (10,"October"), (11,"November"), (12,"December")
+            ]
+            m_names = ["All 12 Months (Full Year)"] + [m for _, m in m_list]
+            chosen_m = st.selectbox(f"🗓️ Select Month for {sel_tab}:", m_names, key=f"mn_{sel_tab}")
+            
+            if chosen_m == "All 12 Months (Full Year)":
+                final_df = yr_filtered.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
+            else:
+                m_num = [num for num, name in m_list if name == chosen_m]
+                final_df = yr_filtered[yr_filtered["Month"] == m_num][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
                 
-            res_df = pd.DataFrame(sheet_items).sort_values(by="Total Sold (-)", ascending=False).reset_index(drop=True)
-            res_df.index += 1
+            final_df = final_df.sort_values(by="Sold Qty", ascending=False).reset_index(drop=True)
+            final_df.index += 1
             
-            top_items = res_df[res_df["Total Sold (-)"] > 0]
-            if not top_items.empty:
-                st.bar_chart(top_items.head(10).set_index("Item Name")["Total Sold (-)"])
-            st.dataframe(res_df, use_container_width=True, height=450)
+            sold_only = final_df[final_df["Sold Qty"] > 0]
+            if not sold_only.empty:
+                # Full Color Pie Chart
+                fig_pie = px.pie(
+                    sold_only.head(15),
+                    values="Sold Qty",
+                    names="Item Name",
+                    title=f"🥧 {sel_tab} ({chosen_m} - {chosen_yr}) Full Color Sales Pie Chart",
+                    color_discrete_sequence=px.colors.qualitative.Bold,
+                    hole=0.3
+                )
+                fig_pie.update_traces(textposition="inside", textinfo="percent+label")
+                st.plotly_chart(fig_pie, use_container_width=True)
+            else:
+                st.info(f"No minus (-) sales entries found for {chosen_m} {chosen_yr} in {sel_tab}.")
+                
+            st.dataframe(final_df, use_container_width=True, height=450)
+            
         else:
-            # Show clean table for non-daily sheets (NORMAL ITEMS, ORDER ITEMS, etc.)
-            clean_tbl = raw_s.dropna(axis=1, how="all").dropna(how="all").astype(str)
-            st.dataframe(clean_tbl, use_container_width=True, height=450)
+            # STOCK ITEM / Table View + Full Color Pie Chart
+            clean_table = raw_df.dropna(axis=1, how="all").dropna(how="all")
+            clean_table.columns = [f"Col_{i+1}" for i in range(len(clean_table.columns))]
             
-    except Exception as err:
-        st.error(f"Could not analyze {chosen_sheet}: {err}")
+            # Find numeric column for Pie Chart
+            num_candidates = []
+            for c in clean_table.columns:
+                nums = pd.to_numeric(clean_table[c], errors="coerce")
+                if nums.notna().sum() > 5:
+                    num_candidates.append((c, nums))
+                    
+            if num_candidates and len(clean_table.columns) >= 3:
+                val_col, val_ser = num_candidates[-1]
+                pie_df = clean_table.copy()
+                pie_df["Qty_Val"] = val_ser.fillna(0)
+                pie_df = pie_df[pie_df["Qty_Val"] > 0].sort_values(by="Qty_Val", ascending=False).head(15)
+                name_col = clean_table.columns if len(clean_table.columns) > 2 else clean_table.columns
+                
+                if not pie_df.empty:
+                    fig_stk_pie = px.pie(
+                        pie_df,
+                        values="Qty_Val",
+                        names=name_col,
+                        title=f"🥧 {sel_tab} — Top 15 Items Full Color Pie Chart",
+                        color_discrete_sequence=px.colors.qualitative.Vivid,
+                        hole=0.3
+                    )
+                    fig_stk_pie.update_traces(textposition="inside", textinfo="percent+label")
+                    st.plotly_chart(fig_stk_pie, use_container_width=True)
+                    
+            st.dataframe(clean_table.astype(str), use_container_width=True, height=450)
+            
+    except Exception as bottom_err:
+        st.error(f"Error analyzing {sel_tab}: {bottom_err}")
