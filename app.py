@@ -35,13 +35,13 @@ def parse_stock_sheet(file_path):
     engine = "xlrd" if file_path.endswith(".xls") else "openpyxl"
     df_raw = pd.read_excel(file_path, sheet_name="Stock", header=None, engine=engine)
     
-    order_status_row = df_raw.iloc  # Row 2: Order Point / OK
-    current_stock_row = df_raw.iloc # Row 3: Current Stock
+    order_status_row = df_raw.iloc[1]  # Row 2: Order Point / OK
+    current_stock_row = df_raw.iloc[2] # Row 3: Current Stock
     
     # Forward-fill merged headers in Row 4 & 5
-    name_r4 = df_raw.iloc.ffill().fillna("").astype(str)
-    name_r5 = df_raw.iloc.fillna("").astype(str)
-    name_r6 = df_raw.iloc.fillna("").astype(str)
+    name_r4 = df_raw.iloc[3].ffill().fillna("").astype(str)
+    name_r5 = df_raw.iloc[4].ffill().fillna("").astype(str)
+    name_r6 = df_raw.iloc[5].fillna("").astype(str)
     
     daily_df = df_raw.iloc[6:].copy()
     daily_df.rename(columns={0: "Date"}, inplace=True)
@@ -50,7 +50,7 @@ def parse_stock_sheet(file_path):
     
     items_summary = []
     
-    for col_idx in range(1, df_raw.shape):
+    for col_idx in range(1, df_raw.shape[1]):
         p4 = name_r4.iloc[col_idx].strip()
         p5 = name_r5.iloc[col_idx].strip()
         p6 = name_r6.iloc[col_idx].strip()
@@ -119,7 +119,6 @@ else:
 
             active_months = year_df[year_df["Sold Qty"] > 0]["Month"].unique().tolist()
 
-            # Initialize default selected month (latest active month or November)
             if "selected_month" not in st.session_state:
                 st.session_state.selected_month = active_months[-1] if active_months else 11
 
@@ -147,7 +146,7 @@ else:
                     st.rerun()
 
             sel_m_num = st.session_state.selected_month
-            sel_m_name = [name for num, name in months_list if num == sel_m_num]
+            sel_m_name = [name for num, name in months_list if num == sel_m_num][0]
             
             st.markdown(f"#### 📌 {sel_m_name} {selected_year} - Individual Month Sales List")
             month_df = year_df[year_df["Month"] == sel_m_num][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
@@ -174,7 +173,7 @@ else:
 
             c1, c2, c3 = st.columns(3)
             c1.metric(f"Total Units Sold ({selected_year})", f"{int(annual_ranked['Sold Qty'].sum()):,}")
-            top_item_name = annual_ranked.iloc["Item Name"] if not annual_ranked.empty else "-"
+            top_item_name = annual_ranked.iloc[0]["Item Name"] if not annual_ranked.empty else "-"
             c2.metric("No.1 Fast-Moving Item", top_item_name[:28])
             c3.metric("Active Months Recorded", f"{len(active_months)} / 12 Months")
 
