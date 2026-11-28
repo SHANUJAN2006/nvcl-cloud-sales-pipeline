@@ -178,7 +178,133 @@ else:
             c1.metric("Total Items Shown", len(stock_summary))
             c2.metric("Items at 'Order Point'", len(stock_summary[stock_summary["Order Status"].str.contains("Order", case=False, na=False)]))
             c3.metric("Items 'OK'", len(stock_summary[stock_summary["Order Status"].str.contains("OK", case=False, na=False)]))
-            
+            # ==============================================================================
+# PASTE THIS AT THE VERY BOTTOM OF YOUR EXISTING app.py
+# ==============================================================================
+st.markdown("---")
+st.header("📑 Other Sheets Analysis (Colo Roofing, Cladding, STOCK ITEM, etc.)")
+
+if excel_files:
+    _file = excel_files[-1]
+    _eng = "xlrd" if _file.endswith(".xls") else "openpyxl"
+    _all_sheets = pd.ExcelFile(_file, engine=_eng).sheet_names
+    
+    _other_sheets = [s for s in _all_sheets if s != "Stock"]
+    if not _other_sheets:
+        _other_sheets = _all_sheets
+
+    if "extra_sheet_choice" not in st.session_state:
+        st.session_state.extra_sheet_choice = "Colo Roofing" if "Colo Roofing" in _other_sheets else _other_sheets[0]
+
+    st.markdown("#### 👇 கீழே உள்ள தாள்களை (Sheets) கிளிக் செய்து தனித்தனியாகப் பார்க்கவும்:")
+    _btn_cols = st.columns(len(_other_sheets))
+    for _idx, _sname in enumerate(_other_sheets):
+        _is_sel = (st.session_state.extra_sheet_choice == _sname)
+        if _btn_cols[_idx].button(
+            f"📄 {_sname}",
+            key=f"btn_extra_{_idx}",
+            use_container_width=True,
+            type="primary" if _is_sel else "secondary"
+        ):
+            st.session_state.extra_sheet_choice = _sname
+            st.rerun()
+
+    _chosen_s = st.session_state.extra_sheet_choice
+    st.subheader(f"📊 {_chosen_s} — Detailed Analysis")
+
+    try:
+        _raw = pd.read_excel(_file, sheet_name=_chosen_s, header=None, engine=_eng)
+        _date_check = pd.to_datetime(_raw.iloc[6:25, 0], errors="coerce")
+
+        if _date_check.notna().sum() >= 3:
+            _r_status = _raw.iloc[1]
+            _r_stock = _raw.iloc[2]
+            _r4 = _raw.iloc[3].ffill().fillna("").astype(str)
+            _r5 = _raw.iloc[4].ffill().fillna("").astype(str)
+            _r6 = _raw.iloc[5].fillna("").astype(str)
+
+            _daily = _raw.iloc[6:].copy()
+            _daily.rename(columns={0: "Date"}, inplace=True)
+            _daily["Date"] = pd.to_datetime(_daily["Date"], errors="coerce")
+            _daily = _daily.dropna(subset=["Date"])
+
+            _rows_list = []
+            for _c in range(1, _raw.shape[1]):
+                _parts = []
+                for _p in [_r4.iloc[_c].strip(), _r5.iloc[_c].strip(), _r6.iloc[_c].strip()]:
+                    if _p and _p.lower() != "nan" and _p not in _parts:
+                        _parts.append(_p)
+                _item_title = " - ".join(_parts)
+                if not _item_title:
+                    continue
+
+                _st_val = str(_r_status.iloc[_c]).strip()
+                _st_val = "-" if _st_val.lower() == "nan" else _st_val
+                _stk_val = pd.to_numeric(_r_stock.iloc[_c], errors="coerce")
+                _stk_val = 0 if pd.isna(_stk_val) else _stk_val
+
+                _col_nums = pd.to_numeric(_daily[_c], errors="coerce").fillna(0)
+                _tmp_df = pd.DataFrame({
+                    "Year": _daily["Date"].dt.year,
+                    "Month": _daily["Date"].dt.month,
+                    "Sold": _col_nums.apply(lambda x: abs(x) if x < 0 else 0)
+                })
+                for _, _grp in _tmp_df.groupby(["Year", "Month"])["Sold"].sum().reset_index().iterrows():
+                    _rows_list.append({
+                        "Year": int(_grp["Year"]),
+                        "Month": int(_grp["Month"]),
+                        "Item Name": _item_title,
+                        "Order Status": _st_val,
+                        "Current Stock": _stk_val,
+                        "Sold Qty": _grp["Sold"]
+                    })
+
+            _sheet_df = pd.DataFrame(_rows_list)
+            _yrs = sorted(_sheet_df["Year"].unique(), reverse=True)
+            _sel_y = st.selectbox(f"📅 Select Year ({_chosen_s}):", _yrs, key=f"sel_y_{_chosen_s}")
+            _y_df = _sheet_df[_sheet_df["Year"] == _sel_y]
+
+            _m_names = [
+                "All 12 Months (Full Year)", "January", "February", "March", "April",
+                "May", "June", "July", "August", "September", "October", "November", "December"
+            ]
+            _sel_m = st.selectbox(f"🗓️ Select Month ({_chosen_s}):", _m_names, key=f"sel_m_{_chosen_s}")
+
+            if _sel_m == "All 12 Months (Full Year)":
+                _res_df = _y_df.groupby(["Item Name", "Order Status", "Current Stock"], as_index=False)["Sold Qty"].sum()
+            else:
+                _m_num = _m_names.index(_sel_m)
+                _res_df = _y_df[_y_df["Month"] == _m_num][["Item Name", "Order Status", "Current Stock", "Sold Qty"]]
+
+            _res_df = _res_df.sort_values(by="Sold Qty", ascending=False).reset_index(drop=True)
+            _res_df.index += 1
+
+            _top_items = _res_df[_res_df["Sold Qty"] > 0]
+            if not _top_items.empty:
+                st.bar_chart(_top_items.head(10).set_index("Item Name")["Sold Qty"])
+            else:
+                st.info(f"No sales recorded for {_sel_m} {_sel_y} in {_chosen_s}.")
+
+            st.dataframe(_res_df, use_container_width=True, height=450)
+            st.download_button(
+                label=f"📥 Download {_chosen_s} ({_sel_y}) CSV",
+                data=_res_df.to_csv(index=True).encode("utf-8"),
+                file_name=f"{_chosen_s}_{_sel_y}.csv",
+                mime="text/csv",
+                key=f"dl_{_chosen_s}"
+            )
+        else:
+            _clean_tbl = _raw.dropna(axis=1, how="all").dropna(how="all").astype(str)
+            _q_tbl = st.text_input(f"🔍 Search inside {_chosen_s}:", "", key=f"q_{_chosen_s}")
+            if _q_tbl:
+                _mask = _clean_tbl.apply(lambda r: r.str.contains(_q_tbl, case=False).any(), axis=1)
+                _clean_tbl = _clean_tbl[_mask]
+            st.metric(f"Total Rows in {_chosen_s}", len(_clean_tbl))
+            st.dataframe(_clean_tbl, use_container_width=True, height=450)
+
+    except Exception as _ex:
+        st.error(f"Error analyzing {_chosen_s}: {_ex}")
+
             st.dataframe(stock_summary, use_container_width=True, height=500)
 
     except Exception as e:
