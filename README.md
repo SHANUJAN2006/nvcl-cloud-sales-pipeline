@@ -14,7 +14,7 @@ Traditional inventory management relies on complex, multi-sheet Excel (`.xls`) f
 
 I engineered this **Cloud-Native Data Pipeline & Web Application** to:
 1. Store and version-control raw Excel datasets securely in **GitHub Cloud**.
-2. Automatically clean, forward-fill merged headers, and parse multiple Excel sheets (`Stock`, `Colo Roofing`, `Cladding`, `STOCK ITEM`, `Net`, `GI Wire`, etc.) using **Python & Pandas**.
+2. Automatically clean, forward-fill merged headers, and parse multiple Excel sheets (`Stock .) using **Python & Pandas**.
 3. Deploy a real-time, mobile-friendly interactive dashboard on **Streamlit Community Cloud** with zero server maintenance cost.
 
 ---
